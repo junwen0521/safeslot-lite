@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeSlot Pro - Live Save Inspector &amp; Migration Playground</title>
+<style>
+  :root { --bg:#0f1220; --panel:#171b2e; --panel2:#1e2440; --line:#2b3257; --text:#e8ebf7; --muted:#9aa3c7; --accent:#6ee7c8; --accent2:#7aa2ff; --warn:#ffb86b; --bad:#ff6b81; --ok:#6ee7c8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 22px 24px 10px; display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; }
+  header h1 { margin:0; font-size: 24px; letter-spacing:-0.02em; }
+  header h1 span { color: var(--accent); }
+  header p { margin:0; color: var(--muted); }
+  .badge { font-size:12px; border:1px solid var(--line); padding:3px 8px; border-radius:999px; color:var(--muted); }
+  main { display:grid; grid-template-columns: 280px 1fr 320px; gap:16px; padding: 12px 24px 32px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border:1px solid var(--line); border-radius: 14px; padding: 14px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+  button { background: var(--panel2); color: var(--text); border:1px solid var(--line); border-radius: 9px; padding: 7px 10px; cursor: pointer; font-size: 13px; }
+  button:hover { border-color: var(--accent2); }
+  button.primary { background: var(--accent); color:#06241c; border-color: transparent; font-weight: 600; }
+  button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  input, select, textarea { background:#0c0f1c; color: var(--text); border:1px solid var(--line); border-radius: 8px; padding: 7px 8px; font: inherit; font-size: 13px; width: 100%; }
+  textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.45; min-height: 380px; resize: vertical; tab-size: 2; }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom: 8px; }
+  .row > * { flex: 1; }
+  .row > button { flex: 0 0 auto; }
+  .slot { display:flex; justify-content:space-between; padding: 9px 10px; border-radius: 10px; cursor:pointer; border:1px solid transparent; }
+  .slot:hover { background: var(--panel2); }
+  .slot.sel { border-color: var(--accent); background: var(--panel2); }
+  .slot small { color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background:#26305a; color:#bcd; margin-left:4px; }
+  .tag.aes { background:#1d4d43; color: var(--accent); }
+  #status { margin-top: 10px; font-size: 13px; padding: 9px 10px; border-radius: 9px; background:#0c0f1c; border:1px solid var(--line); white-space: pre-wrap; }
+  #status.ok { border-color: var(--ok); }
+  #status.err { border-color: var(--bad); color: #ffd0d7; }
+  #status.warn { border-color: var(--warn); }
+  .hex { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all; color: var(--muted); background:#0c0f1c; border:1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 120px; overflow:auto; }
+  label.chk { display:flex; align-items:center; gap:6px; font-size: 13px; color: var(--muted); }
+  label.chk input { width:auto; }
+  .muted { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .steps { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: var(--accent2); }
+  footer { padding: 0 24px 28px; color: var(--muted); font-size: 12.5px; }
+  code { background:#0c0f1c; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SafeSlot<span> Pro</span></h1>
+  <p>Live Save Inspector &amp; schema-migration playground</p>
+  <span class="badge">runs fully in your browser</span>
+  <span class="badge">same SSP1 container format as the Unity package</span>
+</header>
+<main>
+  <section class="card">
+    <h2>Save slots</h2>
+    <div id="slotList"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="newSlot" value="slot4" aria-label="New slot name">
+      <button id="btnNew">New</button>
+    </div>
+    <div class="row"><button id="btnLegacy" style="flex:1">Load legacy v1 sample</button></div>
+    <div class="row"><button id="btnReset" class="danger" style="flex:1">Reset demo data</button></div>
+    <h2 style="margin-top:16px">Protection</h2>
+    <div class="row"><input id="password" type="password" placeholder="password (optional)" aria-label="Password"></div>
+    <label class="chk"><input id="encrypt" type="checkbox"> Encrypt on write (AES-256-CBC)</label>
+    <label class="chk"><input id="compress" type="checkbox"> Compress on write (GZip)</label>
+    <p class="muted">With a password, files get a keyed HMAC-SHA256 so edits and wrong passwords are rejected. Without one, a keyless checksum still catches accidental corruption.</p>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2 style="margin:0; flex:1">Decrypted JSON <span id="dirty" class="tag" hidden>edited</span></h2>
+      <button id="btnReload">Reload</button>
+      <button id="btnFormat">Format</button>
+      <button id="btnValidate">Validate</button>
+      <button id="btnSaveJson" class="primary">Save edits</button>
+    </div>
+    <textarea id="json" spellcheck="false" aria-label="Slot JSON"></textarea>
+    <div class="row" style="margin-top:8px">
+      <input id="injKey" placeholder="key" aria-label="Key to inject">
+      <select id="injType" aria-label="Value type">
+        <option>string</option><option>bool</option><option selected>int</option><option>float</option><option>Vector3</option><option>raw JSON</option>
+      </select>
+      <input id="injVal" placeholder="value" aria-label="Value to inject">
+      <button id="btnInject">Inject / set</button>
+      <button id="btnDelKey" class="danger">Delete key</button>
+    </div>
+    <div id="status">Pick a slot to inspect it.</div>
+  </section>
+
+  <section class="card">
+    <h2>Slot actions</h2>
+    <div class="row"><input id="cloneName" placeholder="target slot" value="backup1" aria-label="Clone target"><button id="btnClone">Clone</button></div>
+    <div class="row"><button id="btnExport" style="flex:1">Export .sslot</button><button id="btnExportJson" style="flex:1">Export JSON</button></div>
+    <div class="row"><input id="importFile" type="file" aria-label="Import file"></div>
+    <div class="row"><button id="btnDelete" class="danger" style="flex:1">Delete slot</button></div>
+
+    <h2 style="margin-top:16px">Crash safety</h2>
+    <p class="muted">Saves go to a temp copy first, then swap in. The previous version stays as <code>.bak</code>.</p>
+    <div class="row"><button id="btnCrashWrite" style="flex:1">Simulate crash mid-write</button></div>
+    <div class="row"><button id="btnCorrupt" class="danger" style="flex:1">Corrupt main file (flip a byte)</button></div>
+    <div class="row"><button id="btnTamperHeader" class="danger" style="flex:1">Tamper header flags</button></div>
+
+    <h2 style="margin-top:16px">Schema migration</h2>
+    <p class="muted">Game schema: <b>v3</b>. Chain: v1 <code>gold</code> → v2 <code>coins</code> + <code>maxHealth</code> → v3 + <code>difficulty</code>.</p>
+    <div class="row"><button id="btnDry" style="flex:1">Dry-run migration</button><button id="btnApply" class="primary" style="flex:1">Apply &amp; save</button></div>
+    <div id="migPath" class="steps"></div>
+
+    <h2 style="margin-top:16px">Raw bytes on disk</h2>
+    <div id="hex" class="hex">(no slot selected)</div>
+  </section>
+</main>
+<footer>
+  SafeSlot Pro 1.0.0 · Multi-slot encrypted saves, atomic writes, auto-save, schema migrations and a visual inspector for Unity 2021.3 LTS, 2022.3 LTS and Unity 6.
+  This playground stores demo slots in your browser's localStorage only; nothing is uploaded.
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  const LS = "safeslotpro.playground.";
+  const MAGIC = [0x53, 0x53, 0x50, 0x31]; // "SSP1"
+  const HEADER = 50, MAC = 32, ITER = 100000;
+  const CURRENT = 3;
+  const te = new TextEncoder(), td = new TextDecoder();
+
+  // ------------------------------------------------------------ storage (localStorage)
+  const store = {
+    get(k) { const v = localStorage.getItem(LS + k); return v == null ? null : b64ToBytes(v); },
+    set(k, bytes) { localStorage.setItem(LS + k, bytesToB64(bytes)); },
+    del(k) { localStorage.removeItem(LS + k); },
+    has(k) { return localStorage.getItem(LS + k) != null; },
+    slots() {
+      const out = new Set();
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k.startsWith(LS + "slot/")) continue;
+        let n = k.slice((LS + "slot/").length);
+        if (n.endsWith(".bak")) n = n.slice(0, -4);
+        if (n.endsWith(".tmp")) continue;
+        out.add(n);
+      }
+      return [...out].sort();
+    }
+  };
+  function bytesToB64(b) { let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); }
+  function b64ToBytes(s) { const bin = atob(s); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b; }
+
+  // ------------------------------------------------------------ container (matches Runtime/SafeSlotCrypto.cs)
+  async function deriveKeys(password, salt, iterations) {
+    const base = await crypto.subtle.importKey("raw", te.encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, base, 512));
+    return { enc: bits.slice(0, 32), mac: bits.slice(32, 64) };
+  }
+  async function hmac(keyBytes, data) {
+    const k = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
+  }
+  function eq(a, b, off) { if (b.length - off < a.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[off + i]; return d === 0; }
+
+  // ------------------------------------------------------------ GZip (CompressionStream, with a stored-block fallback)
+  async function gzip(bytes) {
+    if (typeof CompressionStream !== "undefined") {
+      const cs = new CompressionStream("gzip");
+      const buf = await new Response(new Blob([bytes]).stream().pipeThrough(cs)).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+    return gzipStored(bytes);
+  }
+  async function gunzip(bytes) {
+    if (typeof DecompressionStream !== "undefined") {
+      try {
+        const ds = new DecompressionStream("gzip");
+        const buf = await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+        return new Uint8Array(buf);
+      } catch (e) { throw new TamperError("Save data could not be decompressed."); }
+    }
+    try { return inflateRaw(stripGzipHeader(bytes)); }
+    catch (e) { throw new TamperError("Save data could not be decompressed."); }
+  }
+  // Fallback writer: valid gzip using uncompressed ("stored") deflate blocks.
+  function gzipStored(src) {
+    const blocks = Math.max(1, Math.ceil(src.length / 65535));
+    const out = new Uint8Array(10 + src.length + blocks * 5 + 8);
+    out.set([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff], 0);
+    let o = 10;
+    for (let i = 0; i < blocks; i++) {
+      const chunk = src.subarray(i * 65535, Math.min(src.length, (i + 1) * 65535));
+      out[o++] = i === blocks - 1 ? 1 : 0;
+      out[o++] = chunk.length & 255; out[o++] = chunk.length >> 8;
+      const n = (~chunk.length) & 65535;
+      out[o++] = n & 255; out[o++] = n >> 8;
+      out.set(chunk, o); o += chunk.length;
+    }
+    const crc = crc32(src), dv = new DataView(out.buffer);
+    dv.setUint32(o, crc, true); dv.setUint32(o + 4, src.length >>> 0, true);
+    return out.subarray(0, o + 8);
+  }
+  let CRC_TABLE = null;
+  function crc32(buf) {
+    if (!CRC_TABLE) {
+      CRC_TABLE = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC_TABLE[n] = c >>> 0; }
+    }
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function stripGzipHeader(b) {
+    if (b.length < 18 || b[0] !== 0x1f || b[1] !== 0x8b || b[2] !== 8) throw new Error("not gzip");
+    const flg = b[3]; let p = 10;
+    if (flg & 4) { const x = b[p] | (b[p + 1] << 8); p += 2 + x; }
+    if (flg & 8) { while (b[p++] !== 0) {} }
+    if (flg & 16) { while (b[p++] !== 0) {} }
+    if (flg & 2) p += 2;
+    return b.subarray(p, b.length - 8);
+  }
+  // Fallback reader: minimal RFC 1951 inflate (stored, fixed and dynamic Huffman blocks).
+  function inflateRaw(src) {
+    let pos = 0, bitBuf = 0, bitCnt = 0;
+    const out = [];
+    const bits = (n) => { while (bitCnt < n) { bitBuf |= src[pos++] << bitCnt; bitCnt += 8; } const v = bitBuf & ((1 << n) - 1); bitBuf >>>= n; bitCnt -= n; return v; };
+    const build = (lens) => {
+      const count = new Array(16).fill(0); lens.forEach(l => { if (l) count[l]++; });
+      const next = new Array(16).fill(0); let code = 0;
+      for (let b = 1; b <= 15; b++) { code = (code + count[b - 1]) << 1; next[b] = code; }
+      const map = new Map();
+      lens.forEach((l, sym) => { if (l) map.set(l * 65536 + next[l]++, sym); });
+      return map;
+    };
+    const decode = (map) => { let code = 0; for (let l = 1; l <= 15; l++) { code = (code << 1) | bits(1); const s = map.get(l * 65536 + code); if (s !== undefined) return s; } throw new Error("bad code"); };
+    const LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+    const LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+    const DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+    const DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+    const fixedLit = build([...Array(144).fill(8), ...Array(112).fill(9), ...Array(24).fill(7), ...Array(8).fill(8)]);
+    const fixedDist = build(Array(30).fill(5));
+    for (;;) {
+      const last = bits(1), type = bits(2);
+      if (type === 0) {
+        bitBuf = 0; bitCnt = 0;
+        const len = src[pos] | (src[pos + 1] << 8); pos += 4;
+        for (let i = 0; i < len; i++) out.push(src[pos++]);
+      } else {
+        let lit, dist;
+        if (type === 1) { lit = fixedLit; dist = fixedDist; }
+        else if (type === 2) {
+          const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+          const order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+          const cl = new Array(19).fill(0);
+          for (let i = 0; i < hclen; i++) cl[order[i]] = bits(3);
+          const clMap = build(cl), lens = [];
+          while (lens.length < hlit + hdist) {
+            const s = decode(clMap);
+            if (s < 16) lens.push(s);
+            else if (s === 16) { const r = bits(2) + 3, prev = lens[lens.length - 1]; for (let i = 0; i < r; i++) lens.push(prev); }
+            else if (s === 17) { const r = bits(3) + 3; for (let i = 0; i < r; i++) lens.push(0); }
+            else { const r = bits(7) + 11; for (let i = 0; i < r; i++) lens.push(0); }
+          }
+          lit = build(lens.slice(0, hlit)); dist = build(lens.slice(hlit));
+        } else throw new Error("bad block");
+        for (;;) {
+          const s = decode(lit);
+          if (s < 256) out.push(s);
+          else if (s === 256) break;
+          else {
+            const li = s - 257, len = LB[li] + bits(LE[li]);
+            const ds = decode(dist), d = DB[ds] + bits(DE[ds]);
+            for (let i = 0; i < len; i++) out.push(out[out.length - d]);
+          }
+        }
+      }
+      if (last) break;
+    }
+    return new Uint8Array(out);
+  }
+
+  async function pack(payload, schema, password, encrypt, compress) {
+    const keyed = !!password; encrypt = encrypt && keyed;
+    let compressed = false;
+    if (compress) {
+      const gz = await gzip(payload);
+      if (gz.length < payload.length) { payload = gz; compressed = true; }
+    }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = encrypt ? crypto.getRandomValues(new Uint8Array(16)) : new Uint8Array(16);
+    let body = payload, macKey = te.encode("SafeSlotPro/integrity/v1"), keys = null;
+    if (keyed) {
+      keys = await deriveKeys(password, salt, ITER); macKey = keys.mac;
+      if (encrypt) {
+        const k = await crypto.subtle.importKey("raw", keys.enc, "AES-CBC", false, ["encrypt"]);
+        body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, k, payload));
+      }
+    }
+    const head = new Uint8Array(HEADER + body.length);
+    const dv = new DataView(head.buffer);
+    head.set(MAGIC, 0); head[4] = 1; head[5] = (encrypt ? 1 : 0) | (keyed ? 2 : 0) | (compressed ? 4 : 0);
+    dv.setInt32(6, schema, true); dv.setInt32(10, keyed ? ITER : 0, true);
+    head.set(salt, 14); head.set(iv, 30); dv.setInt32(46, body.length, true); head.set(body, HEADER);
+    const mac = await hmac(macKey, head);
+    const out = new Uint8Array(head.length + MAC); out.set(head, 0); out.set(mac, head.length);
+    return out;
+  }
+  class TamperError extends Error {}
+  async function unpack(data, password) {
+    if (!data || data.length < HEADER + MAC) throw new TamperError("Save data is too short or empty.");
+    for (let i = 0; i < 4; i++) if (data[i] !== MAGIC[i]) throw new TamperError("Save data is not a SafeSlot Pro container.");
+    if (data[4] !== 1) throw new TamperError("Unsupported container format.");
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const flags = data[5], schema = dv.getInt32(6, true), iterations = dv.getInt32(10, true), len = dv.getInt32(46, true);
+    if (len < 0 || HEADER + len + MAC !== data.length) throw new TamperError("Save data length does not match its header (truncated or corrupted).");
+    const encrypted = (flags & 1) !== 0, keyed = (flags & 2) !== 0;
+    let macKey = te.encode("SafeSlotPro/integrity/v1"), keys = null;
+    if (keyed) {
+      if (!password) throw new TamperError("This save is protected with a password, but no password was entered.");
+      keys = await deriveKeys(password, data.slice(14, 30), iterations); macKey = keys.mac;
+    } else if (encrypted) throw new TamperError("Invalid flags.");
+    const expected = await hmac(macKey, data.slice(0, HEADER + len));
+    if (!eq(expected, data, HEADER + len)) throw new TamperError(keyed ? "Save integrity check failed: the file was modified or the password is wrong." : "Save integrity check failed: the file is corrupted.");
+    let payload = data.slice(HEADER, HEADER + len);
+    if (encrypted) {
+      const k = await crypto.subtle.importKey("raw", keys.enc, "AES-CBC", false, ["decrypt"]);
+      try { payload = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: data.slice(30, 46) }, k, payload)); }
+      catch (e) { throw new TamperError("Save could not be decrypted."); }
+    }
+    const comp = (flags & 4) !== 0;
+    if (comp) payload = await gunzip(payload);
+    return { payload, schema, encrypted, keyed, compressed: comp };
+  }
+  function peek(data) {
+    if (!data || data.length < HEADER + MAC) return null;
+    for (let i = 0; i < 4; i++) if (data[i] !== MAGIC[i]) return null;
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    return { schema: dv.getInt32(6, true), encrypted: (data[5] & 1) !== 0, keyed: (data[5] & 2) !== 0, compressed: (data[5] & 4) !== 0 };
+  }
+
+  // ------------------------------------------------------------ documents
+  const tag = (t, v) => ({ $t: t, v });
+  function newDoc(slot, schema) {
+    return { format: "SafeSlotPro", schemaVersion: schema, slot, savedAtUtc: new Date().toISOString(), appVersion: "playground", data: {} };
+  }
+  async function writeSlot(slot, doc, opts) {
+    doc.slot = slot; doc.savedAtUtc = new Date().toISOString();
+    const pw = opts && opts.keepProtection ? opts.password : $("password").value;
+    const enc = opts && opts.keepProtection ? opts.encrypt : $("encrypt").checked;
+    const bytes = await pack(te.encode(JSON.stringify(doc)), doc.schemaVersion | 0, pw, enc, $("compress") ? $("compress").checked : false);
+    // atomic: stage temp -> keep previous as .bak -> swap
+    store.set("slot/" + slot + ".tmp", bytes);
+    const prev = store.get("slot/" + slot);
+    if (prev) store.set("slot/" + slot + ".bak", prev);
+    store.set("slot/" + slot, bytes);
+    store.del("slot/" + slot + ".tmp");
+  }
+  async function readSlot(slot) {
+    const pw = $("password").value;
+    let main = store.get("slot/" + slot);
+    if (!main && store.has("slot/" + slot + ".bak")) main = store.get("slot/" + slot + ".bak");
+    if (!main) return null;
+    try {
+      const c = await unpack(main, pw);
+      return { doc: JSON.parse(td.decode(c.payload)), info: c, recovered: false };
+    } catch (e) {
+      const bak = store.get("slot/" + slot + ".bak");
+      if (bak && e instanceof TamperError) {
+        try {
+          const c = await unpack(bak, pw);
+          return { doc: JSON.parse(td.decode(c.payload)), info: c, recovered: true };
+        } catch (_) { /* fall through */ }
+      }
+      throw e;
+    }
+  }
+
+  // ------------------------------------------------------------ migrations
+  const steps = {
+    1: { to: 2, run(doc) { const d = doc.data; if ("gold" in d) { d.coins = d.gold; delete d.gold; } if (!("maxHealth" in d)) d.maxHealth = tag("i32", 100); } },
+    2: { to: 3, run(doc) { const d = doc.data; if (!("difficulty" in d)) d.difficulty = { $t: "enum", n: "Difficulty", v: "Normal" }; } }
+  };
+  function migrate(doc) {
+    const path = [doc.schemaVersion | 0];
+    let v = doc.schemaVersion | 0;
+    if (v > CURRENT) throw new Error("Save schema v" + v + " is newer than this game's v" + CURRENT + ".");
+    while (v < CURRENT) {
+      const s = steps[v];
+      if (!s) throw new Error("No migration registered from schema version " + v + ".");
+      s.run(doc); v = s.to; doc.schemaVersion = v; path.push(v);
+    }
+    return path;
+  }
+
+  // ------------------------------------------------------------ UI
+  const $ = (id) => document.getElementById(id);
+  let selected = null, original = "";
+  function status(msg, kind) { const s = $("status"); s.textContent = msg; s.className = kind || ""; }
+  function pretty(o) { return JSON.stringify(o, null, 2); }
+  const dirty = () => $("json").value !== original;
+  function refreshDirty() { $("dirty").hidden = !dirty(); }
+
+  async function renderSlots() {
+    const list = $("slotList"); list.innerHTML = "";
+    const names = store.slots();
+    if (!names.length) list.innerHTML = '<p class="muted">No slots. Create one or load the legacy sample.</p>';
+    for (const n of names) {
+      const raw = store.get("slot/" + n) || store.get("slot/" + n + ".bak");
+      const p = peek(raw);
+      const div = document.createElement("div");
+      div.className = "slot" + (n === selected ? " sel" : "");
+      const prot = p ? ((p.encrypted ? '<span class="tag aes">AES</span>' : p.keyed ? '<span class="tag">HMAC</span>' : "") + (p.compressed ? '<span class="tag">GZ</span>' : "")) : '<span class="tag">?</span>';
+      div.innerHTML = "<span>" + escapeHtml(n) + prot + "</span><small>v" + (p ? p.schema : "?") + " · " + (raw ? raw.length : 0) + " B</small>";
+      div.onclick = async () => { if (dirty() && !confirm("Discard edits to '" + selected + "'?")) return; selected = n; await loadSelected(); renderSlots(); };
+      list.appendChild(div);
+    }
+  }
+  function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  function renderHex() {
+    if (!selected) { $("hex").textContent = "(no slot selected)"; return; }
+    const raw = store.get("slot/" + selected);
+    if (!raw) { $("hex").textContent = "(main file missing)"; return; }
+    let s = "";
+    for (let i = 0; i < Math.min(raw.length, 160); i++) s += raw[i].toString(16).padStart(2, "0") + ((i + 1) % 16 === 0 ? "\n" : " ");
+    if (raw.length > 160) s += "…";
+    $("hex").textContent = s;
+  }
+
+  async function loadSelected(announce = true) {
+    $("migPath").textContent = "";
+    if (!selected) { $("json").value = original = ""; renderHex(); return; }
+    try {
+      const r = await readSlot(selected);
+      $("json").value = original = r ? pretty(r.doc) : "";
+      if (announce) status(r ? ("Loaded '" + selected + "' (schema v" + r.doc.schemaVersion + (r.info.encrypted ? ", AES-256 encrypted" : "") + ")." + (r.recovered ? " Main file was damaged: recovered from .bak." : "")) : "Slot is empty.", r && r.recovered ? "warn" : "ok");
+    } catch (e) {
+      $("json").value = original = "";
+      status("Could not read '" + selected + "': " + e.message, "err");
+    }
+    refreshDirty(); renderHex();
+  }
+
+  function validName(n) { if (!/^[A-Za-z0-9_\- ]{1,64}$/.test(n) || n.trim() !== n) throw new Error("Invalid slot name. Use letters, digits, '_', '-' or spaces."); return n; }
+  function parseEditor() {
+    const doc = JSON.parse($("json").value);
+    if (!doc || typeof doc !== "object" || typeof doc.data !== "object") throw new Error("Document must be an object with a 'data' object.");
+    return doc;
+  }
+  function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+
+  async function seed() {
+    if (store.slots().length) return;
+    const d1 = newDoc("slot1", 3);
+    d1.data = { playerName: tag("s", "Aria"), coins: tag("i32", 320), health: tag("f32", 87.5), position: { $t: "v3", x: 12.5, y: 0, z: -3.25 },
+      inventory: { $t: "list", e: { $t: "type", v: "System.String" }, v: [tag("s", "sword"), tag("s", "potion")] },
+      flags: { $t: "dict", k: { $t: "type", v: "System.String" }, e: { $t: "type", v: "System.Boolean" }, v: [[tag("s", "tutorialDone"), tag("b", true)]] },
+      difficulty: { $t: "enum", n: "Difficulty", v: "Hard" } };
+    await writeSlot("slot1", d1);
+    const d2 = newDoc("legacy_v1", 1);
+    d2.appVersion = "0.9";
+    d2.data = { playerName: tag("s", "Old Hero"), gold: tag("i32", 250), health: tag("i32", 60) };
+    await writeSlot("legacy_v1", d2);
+    const d3 = newDoc("slot2", 3);
+    d3.data = { playerName: tag("s", "Second run"), coins: tag("i32", 15) };
+    await writeSlot("slot2", d3);
+  }
+
+  function bind() {
+    $("json").addEventListener("input", refreshDirty);
+    $("btnNew").onclick = async () => {
+      try { const n = validName($("newSlot").value); if (store.has("slot/" + n)) return status("Slot '" + n + "' already exists.", "warn");
+        await writeSlot(n, newDoc(n, CURRENT)); selected = n; await loadSelected(false); renderSlots(); status("Created empty slot '" + n + "'.", "ok");
+      } catch (e) { status(e.message, "err"); }
+    };
+    $("btnLegacy").onclick = async () => {
+      const d = newDoc("legacy_v1", 1); d.appVersion = "0.9"; d.data = { playerName: tag("s", "Old Hero"), gold: tag("i32", 250), health: tag("i32", 60) };
+      await writeSlot("legacy_v1", d); selected = "legacy_v1"; await loadSelected(false); renderSlots(); status("Legacy v1 save loaded. Try 'Dry-run migration'.", "ok");
+    };
+    $("btnReset").onclick = async () => {
+      if (!confirm("Reset all playground slots?")) return;
+      for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k.startsWith(LS)) localStorage.removeItem(k); }
+      selected = null; await seed(); await renderSlots(); await loadSelected(false); status("Demo data reset.", "ok");
+    };
+    $("password").onchange = () => loadSelected();
+    $("btnReload").onclick = () => loadSelected();
+    $("btnFormat").onclick = () => { try { $("json").value = pretty(JSON.parse($("json").value)); refreshDirty(); } catch (e) { status("Invalid JSON: " + e.message, "err"); } };
+    $("btnValidate").onclick = () => { try { const d = parseEditor(); status("JSON is valid. Schema v" + d.schemaVersion + ", " + Object.keys(d.data).length + " keys.", "ok"); } catch (e) { status("Invalid: " + e.message, "err"); } };
+    $("btnSaveJson").onclick = async () => {
+      try { const d = parseEditor(); await writeSlot(selected, d); await loadSelected(false); renderSlots(); status("Saved edits to '" + selected + "'.", "ok"); }
+      catch (e) { status("Not saved: " + e.message, "err"); }
+    };
+    $("btnInject").onclick = () => {
+      try {
+        const d = parseEditor(), k = $("injKey").value, v = $("injVal").value, t = $("injType").value;
+        if (!k) return status("Enter a key name.", "warn");
+        let val;
+        if (t === "string") val = tag("s", v);
+        else if (t === "bool") { if (!/^(true|false)$/i.test(v.trim())) throw new Error("bool must be true or false"); val = tag("b", v.trim().toLowerCase() === "true"); }
+        else if (t === "int") { const n = Number(v); if (!Number.isInteger(n)) throw new Error("int expected"); val = tag("i32", n); }
+        else if (t === "float") { const n = Number(v); if (!isFinite(n)) throw new Error("float expected"); val = tag("f32", n); }
+        else if (t === "Vector3") { const p = v.replace(/[()]/g, "").split(",").map(Number); if (p.length !== 3 || p.some(x => !isFinite(x))) throw new Error("Vector3 format: x, y, z"); val = { $t: "v3", x: p[0], y: p[1], z: p[2] }; }
+        else val = JSON.parse(v);
+        d.data[k] = val; $("json").value = pretty(d); refreshDirty();
+        status("Set '" + k + "' (not saved yet, press Save edits).", "ok");
+      } catch (e) { status("Inject failed: " + e.message, "err"); }
+    };
+    $("btnDelKey").onclick = () => {
+      try { const d = parseEditor(), k = $("injKey").value; if (!(k in d.data)) return status("Key '" + k + "' not found.", "warn"); delete d.data[k]; $("json").value = pretty(d); refreshDirty(); status("Removed '" + k + "' (not saved yet).", "ok"); }
+      catch (e) { status(e.message, "err"); }
+    };
+    $("btnClone").onclick = async () => {
+      try { const to = validName($("cloneName").value); const raw = store.get("slot/" + selected); if (!raw) throw new Error("Nothing to clone."); store.set("slot/" + to, raw); renderSlots(); status("Cloned '" + selected + "' to '" + to + "' (raw bytes, protection preserved).", "ok"); }
+      catch (e) { status(e.message, "err"); }
+    };
+    $("btnExport").onclick = () => { const raw = store.get("slot/" + selected); if (raw) download(selected + ".sslot", new Blob([raw])); };
+    $("btnExportJson").onclick = () => download(selected + ".json", new Blob([$("json").value], { type: "application/json" }));
+    $("importFile").onchange = async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const target = selected || "imported";
+        if (bytes.length >= 4 && bytes[0] === MAGIC[0] && bytes[1] === MAGIC[1] && bytes[2] === MAGIC[2] && bytes[3] === MAGIC[3]) {
+          await unpack(bytes, $("password").value); // verify first
+          store.set("slot/" + target, bytes); status("Imported raw slot into '" + target + "'.", "ok");
+        } else {
+          const doc = JSON.parse(td.decode(bytes)); await writeSlot(target, doc); status("Imported JSON into '" + target + "'.", "ok");
+        }
+        selected = target; await loadSelected(false); renderSlots();
+      } catch (e) { status("Import failed: " + e.message, "err"); }
+      ev.target.value = "";
+    };
+    $("btnDelete").onclick = async () => {
+      if (!selected || !confirm("Delete slot '" + selected + "'?")) return;
+      ["", ".bak", ".tmp"].forEach(s => store.del("slot/" + selected + s));
+      status("Deleted '" + selected + "'.", "warn"); selected = null; await loadSelected(false); renderSlots();
+    };
+    $("btnCrashWrite").onclick = () => {
+      if (!selected) return;
+      store.set("slot/" + selected + ".tmp", te.encode("half-written garbage"));
+      loadSelected(false).then(() => status("Crash simulated: a partial .tmp file was left behind. The slot still loads its last complete version, and the temp file is never treated as a slot.", "warn"));
+    };
+    $("btnCorrupt").onclick = async () => {
+      if (!selected) return;
+      const raw = store.get("slot/" + selected); if (!raw) return;
+      raw[raw.length - 40 >= HEADER ? raw.length - 40 : HEADER] ^= 0x01;
+      store.set("slot/" + selected, raw);
+      await loadSelected(); renderSlots();
+    };
+    $("btnTamperHeader").onclick = async () => {
+      if (!selected) return;
+      const raw = store.get("slot/" + selected); if (!raw) return;
+      raw[5] = 0; store.set("slot/" + selected, raw);
+      await loadSelected(); renderSlots();
+    };
+    $("btnDry").onclick = () => {
+      try { const d = parseEditor(); const before = d.schemaVersion; const path = migrate(d);
+        $("migPath").textContent = "v" + path.join(" → v") + (before === d.schemaVersion ? " (already current)" : " (dry run, nothing written)");
+        if (before !== d.schemaVersion) { $("json").value = pretty(d); refreshDirty(); }
+        status("Dry run complete. Press 'Save edits' or 'Apply & save' to keep it.", "ok");
+      } catch (e) { status("Migration failed: " + e.message, "err"); }
+    };
+    $("btnApply").onclick = async () => {
+      try { const r = await readSlot(selected); if (!r) return; const path = migrate(r.doc); await writeSlot(selected, r.doc);
+        await loadSelected(false); renderSlots(); $("migPath").textContent = "v" + path.join(" → v"); status("Migrated and saved '" + selected + "'.", "ok");
+      } catch (e) { status("Migration failed: " + e.message, "err"); }
+    };
+  }
+
+  (async function init() {
+    if (!(window.crypto && crypto.subtle)) { status("This browser does not expose WebCrypto (open via https or localhost).", "err"); }
+    await seed(); bind(); await renderSlots();
+    selected = store.slots()[0] || null; await loadSelected(); renderSlots();
+  })();
+
+  // exposed for automated verification
+  window.SafeSlotPlayground = { pack, unpack, migrate, newDoc, tag, gzip, gunzip };
+})();
+</script>
+</body>
+</html>
